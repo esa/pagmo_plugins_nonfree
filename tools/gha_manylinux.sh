@@ -55,8 +55,11 @@ fi
 echo "PYTHON_DIR: ${PYTHON_DIR}"
 
 # The versions can be overridden from the workflow if needed.
-PAGMO_VERSION_RELEASE="${PAGMO_VERSION_RELEASE:-2.19.1}"
-PYGMO_PYPI_VERSION_SPEC="${PYGMO_PYPI_VERSION_SPEC:-2.19.8}"
+# NOTE: these two must refer to the same pagmo release series: the C++ library
+# we compile against and the pygmo wheel we import at run time must agree.
+# Keep them in sync with the pygmo pin in tools/wheel_setup.py.
+PAGMO_VERSION_RELEASE="${PAGMO_VERSION_RELEASE:-2.20.0}"
+PYGMO_PYPI_VERSION_SPEC="${PYGMO_PYPI_VERSION_SPEC:-2.20.0}"
 
 # Lightweight system diagnostics to help compare amd64 vs arm runs.
 echo "System diagnostics:"
@@ -80,15 +83,6 @@ run_time() {
 	fi
 }
 
-# Tag builds consume released pagmo sources; non-tag builds use pagmo git HEAD.
-if [[ "${GITHUB_REF:-}" == "refs/tags/v"* ]]; then
-	echo "Tag build detected"
-	PPNF_RELEASE_BUILD="yes"
-else
-	echo "Non-tag build detected"
-	PPNF_RELEASE_BUILD="no"
-fi
-
 # Install packaging/build/test runtime dependencies in the selected Python.
 "${PYBIN}/python" -m pip install --upgrade pip setuptools wheel
 "${PYBIN}/python" -m pip install cloudpickle numpy "pygmo==${PYGMO_PYPI_VERSION_SPEC}"
@@ -98,19 +92,15 @@ fi
 yum install -y openblas-devel lapack-devel || yum install -y openblas lapack
 
 
-# Build and install pagmo2 (released tarball on tags, git HEAD otherwise).
+# Build and install pagmo2 from the released sources matching the pygmo wheel
+# installed above (never from git HEAD, which may be ahead of the pygmo release).
 INSTALL_ROOT="${INSTALL_ROOT:-/root/install}"
 mkdir -p "${INSTALL_ROOT}"
 cd "${INSTALL_ROOT}"
-if [[ "${PPNF_RELEASE_BUILD}" == "yes" ]]; then
-	curl -fsSL -o pagmo2.tar.gz "https://github.com/esa/pagmo2/archive/refs/tags/v${PAGMO_VERSION_RELEASE}.tar.gz"
-	tar xzf pagmo2.tar.gz
-	cd "pagmo2-${PAGMO_VERSION_RELEASE}"
-else
-	rm -rf pagmo2
-	git clone --depth 1 https://github.com/esa/pagmo2.git
-	cd pagmo2
-fi
+rm -rf "pagmo2-${PAGMO_VERSION_RELEASE}"
+curl -fsSL -o pagmo2.tar.gz "https://github.com/esa/pagmo2/archive/refs/tags/v${PAGMO_VERSION_RELEASE}.tar.gz"
+tar xzf pagmo2.tar.gz
+cd "pagmo2-${PAGMO_VERSION_RELEASE}"
 
 # Configure and install pagmo2 into the container's default prefix.
 rm -rf build

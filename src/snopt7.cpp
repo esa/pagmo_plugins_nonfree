@@ -223,7 +223,25 @@ const std::unordered_map<int, std::string> results
        {141, "System error - wrong number of basic variables"},
        {142, "System error - error in basis package"}};
 
-std::mutex library_load_mutex;
+// Loads the library at the given path, or returns it if it was loaded already by a previous call.
+// A successfully loaded library is kept loaded until the process exits: were it released at the end of each evolve,
+// the system would unload it and load it again from disk at the next evolve, which costs much more than solving
+// a small problem. The returned reference is never invalidated (std::unordered_map does not move its elements).
+const boost::dll::shared_library &load_library(const std::string &path, const std::string &what)
+{
+    static std::mutex library_load_mutex;
+    static std::unordered_map<std::string, boost::dll::shared_library> libraries;
+    std::lock_guard<std::mutex> lock(library_load_mutex);
+    auto it = libraries.find(path);
+    if (it == libraries.end()) {
+        boost::filesystem::path fs_path(path);
+        if (!boost::filesystem::is_regular_file(fs_path)) {
+            pagmo_throw(std::invalid_argument, what + fs_path.string() + " and it does not appear to be a file");
+        }
+        it = libraries.emplace(path, boost::dll::shared_library(fs_path)).first;
+    }
+    return it->second;
+}
 } // namespace
 } // namespace detail
 
@@ -544,46 +562,24 @@ pagmo::population snopt7::evolve_version(pagmo::population &pop) const
                       double *, double *, double *, double *, double *, int *, double *, double *, int *, double *,
                       int *, int *, double *)>
         solveA;
-    // We then try to load the library at run time and locate the symbols used.
+    // We then try to load the library at run time (only the first time: see detail::load_library) and locate the
+    // symbols used. Note that we must not use boost::dll::import_symbol here, as it copies the
+    // boost::dll::shared_library for each symbol and on some platforms (e.g. macOS) such a copy is very expensive.
     try {
-        // Here we import at runtime the snopt7_c library and protect the whole try block with a mutex
-        std::lock_guard<std::mutex> lock(detail::library_load_mutex);
-        boost::filesystem::path path_to_lib(m_snopt7_c_library);
-        if (!boost::filesystem::is_regular_file(path_to_lib)) {
-            pagmo_throw(std::invalid_argument, "The snopt7_c library path was constructed to be: "
-                                                   + path_to_lib.string() + " and it does not appear to be a file");
-        }
-        boost::dll::shared_library libsnopt7_c(path_to_lib);
+        const auto &libsnopt7_c
+            = detail::load_library(m_snopt7_c_library, "The snopt7_c library path was constructed to be: ");
         // We then load the symbols we need for the SNOPT7 plugin
-        snInit = boost::dll::import_symbol<void(snProblem *, char *, char *,
-                                                int)>( // type of the function to import
-            libsnopt7_c,                               // the library
-            "snInit"                                   // name of the function to import
-        );
+        snInit = libsnopt7_c.get<void(snProblem *, char *, char *, int)>("snInit");
 
-        setIntParameter = boost::dll::import_symbol<int(snProblem *, char[], int)>( // type of the function to import
-            libsnopt7_c,                                                            // the library
-            "setIntParameter"                                                       // name of the function to import
-        );
+        setIntParameter = libsnopt7_c.get<int(snProblem *, char[], int)>("setIntParameter");
 
-        setRealParameter
-            = boost::dll::import_symbol<int(snProblem *, char[], double)>( // type of the function to import
-                libsnopt7_c,                                               // the library
-                "setRealParameter"                                         // name of the function to import
-            );
+        setRealParameter = libsnopt7_c.get<int(snProblem *, char[], double)>("setRealParameter");
 
-        deleteSNOPT = boost::dll::import_symbol<void(snProblem *)>( // type of the function to import
-            libsnopt7_c,                                            // the library
-            "deleteSNOPT"                                           // name of the function to import
-        );
+        deleteSNOPT = libsnopt7_c.get<void(snProblem *)>("deleteSNOPT");
 
-        solveA = boost::dll::import_symbol<int(snProblem *, int, int, int, double, int, snFunA, int, int *, int *,
-                                               double *, int, int *, int *, double *, double *, double *, double *,
-                                               double *, int *, double *, double *, int *, double *, int *, int *,
-                                               double *)>( // type of the function to import
-            libsnopt7_c,                                   // the library
-            "solveA"                                       // name of the function to import
-        );
+        solveA = libsnopt7_c.get<int(snProblem *, int, int, int, double, int, snFunA, int, int *, int *, double *, int,
+                                     int *, int *, double *, double *, double *, double *, double *, int *, double *,
+                                     double *, int *, double *, int *, int *, double *)>("solveA");
     } catch (const std::exception &e) {
         std::string message(
             R"(
@@ -701,7 +697,7 @@ We report the exact text of the original exception thrown:
     }
     for (decltype(x0.size()) i = 0u; i < fit0.size(); i++) {
         Fstate[i] = 0;
-        F[i] = fit0[0];
+        F[i] = fit0[i];
         Fmul[i] = 0;
     }
 
@@ -776,7 +772,9 @@ We report the exact text of the original exception thrown:
     if (info.m_eptr) {
         std::rethrow_exception(info.m_eptr);
     }
-    return pop;
+    // NOTE: pop is a reference to the by-value argument of evolve(), which returns straight after this: we move it
+    // to avoid copying the whole population.
+    return std::move(pop);
 }
 
 } // namespace ppnf
