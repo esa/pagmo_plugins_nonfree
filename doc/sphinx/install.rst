@@ -62,7 +62,7 @@ The Python module corresponding to ``pagmo_plugins_nonfree`` is called
 
 ``pygmo_plugins_nonfree`` has the following **mandatory** runtime dependencies:
 
-* `pygmo <https://esa.github.io/pygmo2/>`__ (version ``2.19.*``),
+* `pygmo <https://esa.github.io/pygmo2/>`__ (version ``2.20.*``),
 * `NumPy <https://numpy.org/>`__,
 * `cloudpickle <https://github.com/cloudpipe/cloudpickle>`__, a package that extends Python's serialization
   capabilities.

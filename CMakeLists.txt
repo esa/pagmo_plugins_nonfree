@@ -33,7 +33,7 @@ if((NOT PPNF_BUILD_CPP) AND (NOT PPNF_BUILD_PYTHON))
 endif()
 
 # Main ppnf project version.
-set(pagmo_plugins_nonfree_VERSION 0.27)
+set(pagmo_plugins_nonfree_VERSION 0.28)
 
 if(PPNF_BUILD_CPP)
     # Initial setup of a pagmo_plugins_nonfree build.
@@ -173,12 +173,20 @@ if(YACMA_COMPILER_IS_GNUCXX AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS "8")
 endif()
 
 # Find the dependencies.
-# Boost (min rquirement from heyoka 2024)
-find_package(Boost 1.69 QUIET COMPONENTS system filesystem unit_test_framework serialization CONFIG)
+# Boost (min requirement from heyoka 2024)
+# NOTE: Boost.System is header-only since Boost 1.69 and its stub compiled
+# library (and the Boost::system CMake component) was removed in Boost 1.89,
+# hence we must not request it as a component.
+set(_PPNF_BOOST_COMPONENTS filesystem serialization)
+if(PPNF_BUILD_TESTS)
+    list(APPEND _PPNF_BOOST_COMPONENTS unit_test_framework)
+endif()
+find_package(Boost 1.69 QUIET COMPONENTS ${_PPNF_BOOST_COMPONENTS} CONFIG)
 if(NOT Boost_FOUND)
     message(STATUS "Boost not found in CONFIG mode, retrying in MODULE mode.")
-    find_package(Boost 1.69 QUIET MODULE COMPONENTS serialization)
+    find_package(Boost 1.69 QUIET MODULE COMPONENTS ${_PPNF_BOOST_COMPONENTS})
 endif()
+unset(_PPNF_BOOST_COMPONENTS)
 if(NOT Boost_FOUND)
     message(FATAL_ERROR "Could not locate Boost in either CONFIG or MODULE mode.")
 endif()
@@ -230,7 +238,7 @@ if(PPNF_BUILD_CPP)
        $<INSTALL_INTERFACE:include>)
 
     # Boost.
-    target_link_libraries(pagmo_plugins_nonfree PUBLIC Boost::boost Boost::serialization Boost::disable_autolinking Boost::system Boost::filesystem)
+    target_link_libraries(pagmo_plugins_nonfree PUBLIC Boost::boost Boost::serialization Boost::disable_autolinking Boost::filesystem)
 
     # Pagmo.
     target_link_libraries(pagmo_plugins_nonfree PUBLIC Pagmo::pagmo)
@@ -265,7 +273,7 @@ if(PPNF_BUILD_CPP)
             target_include_directories(pagmo_plugins_nonfree_static PUBLIC
                $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
                $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>)
-            target_link_libraries(pagmo_plugins_nonfree_static PUBLIC Boost::boost Boost::serialization Boost::disable_autolinking Boost::system Boost::filesystem)
+            target_link_libraries(pagmo_plugins_nonfree_static PUBLIC Boost::boost Boost::serialization Boost::disable_autolinking Boost::filesystem)
             target_link_libraries(pagmo_plugins_nonfree_static PUBLIC Pagmo::pagmo)
             target_link_libraries(pagmo_plugins_nonfree_static PUBLIC ${CMAKE_DL_LIBS})
         endif()

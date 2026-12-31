@@ -109,8 +109,25 @@ namespace
 {
 // Used to suppress screen output from worhp
 void no_screen_output(int, const char[]) {}
-// Mutex to protect the library loading.
-std::mutex library_load_mutex;
+// Loads the library at the given path, or returns it if it was loaded already by a previous call.
+// A successfully loaded library is kept loaded until the process exits: were it released at the end of each evolve,
+// the system would unload it and load it again from disk at the next evolve, which costs much more than solving
+// a small problem. The returned reference is never invalidated (std::unordered_map does not move its elements).
+const boost::dll::shared_library &load_library(const std::string &path, const std::string &what)
+{
+    static std::mutex library_load_mutex;
+    static std::unordered_map<std::string, boost::dll::shared_library> libraries;
+    std::lock_guard<std::mutex> lock(library_load_mutex);
+    auto it = libraries.find(path);
+    if (it == libraries.end()) {
+        boost::filesystem::path fs_path(path);
+        if (!boost::filesystem::is_regular_file(fs_path)) {
+            pagmo_throw(std::invalid_argument, what + fs_path.string() + " and it does not appear to be a file");
+        }
+        it = libraries.emplace(path, boost::dll::shared_library(fs_path)).first;
+    }
+    return it->second;
+}
 } // namespace
 
 } // end of namespace detail
@@ -198,99 +215,31 @@ population worhp::evolve(population pop) const
     std::function<void(worhp_print_t)> SetWorhpPrint;
 
     boost::filesystem::path library_filename(m_worhp_library);
-    // We then try to load the library at run time and locate the symbols used.
+    // We then try to load the library at run time (only the first time: see detail::load_library) and locate the
+    // symbols used. Note that we must not use boost::dll::import_symbol here, as it copies the
+    // boost::dll::shared_library for each symbol and on some platforms (e.g. macOS) such a copy is very expensive.
     try {
-        // Here we import at runtime the worhp library and protect the whole try block with a mutex
-        std::lock_guard<std::mutex> lock(detail::library_load_mutex);
-        if (!boost::filesystem::is_regular_file(library_filename)) {
-            pagmo_throw(std::invalid_argument,
-                        "The worhp library file name was constructed to be: " + library_filename.string()
-                            + " and it does not appear to be a file");
-        }
-        boost::dll::shared_library libworhp(library_filename);
+        const auto &libworhp
+            = detail::load_library(m_worhp_library, "The worhp library file name was constructed to be: ");
         // We then load the symbols we need for the WORHP plugin
-        WorhpPreInit = boost::dll::import_symbol<void(OptVar *, Workspace *, Params *,
-                                                      Control *)>( // type of the function to import
-            libworhp,                                              // the library
-            "WorhpPreInit"                                         // name of the function to import
-        );
-        WorhpInit = boost::dll::import_symbol<void(OptVar *, Workspace *, Params *,
-                                                   Control *)>( // type of the function to import
-            libworhp,                                           // the library
-            "WorhpInit"                                         // name of the function to import
-        );
-        WorhpDiag = boost::dll::import_symbol<void(OptVar *, Workspace *, Params *,
-                                                   Control *)>( // type of the function to import
-            libworhp,                                           // the library
-            "WorhpDiag"                                         // name of the function to import
-        );
-        ReadParams = boost::dll::import_symbol<void(int *, const char[], Params *)>( // type of the function to import
-            libworhp,                                                                // the library
-            "ReadParams"                                                             // name of the function to import
-        );
-        SetWorhpPrint = boost::dll::import_symbol<void(worhp_print_t)>( // type of the function to import
-            libworhp,                                                   // the library
-            "SetWorhpPrint"                                             // name of the function to import
-        );
-        GetUserAction = boost::dll::import_symbol<bool(const Control *, int)>( // type of the function to import
-            libworhp,                                                          // the library
-            "GetUserAction"                                                    // name of the function to import
-        );
-        DoneUserAction = boost::dll::import_symbol<void(Control *, int)>( // type of the function to import
-            libworhp,                                                     // the library
-            "DoneUserAction"                                              // name of the function to import
-        );
-        IterationOutput = boost::dll::import_symbol<void(OptVar *, Workspace *, Params *,
-                                                         Control *)>( // type of the function to import
-            libworhp,                                                 // the library
-            "IterationOutput"                                         // name of the function to import
-        );
-        Worhp = boost::dll::import_symbol<void(OptVar *, Workspace *, Params *,
-                                               Control *)>( // type of the function to import
-            libworhp,                                       // the library
-            "Worhp"                                         // name of the function to import
-        );
-        StatusMsg = boost::dll::import_symbol<void(OptVar *, Workspace *, Params *,
-                                                   Control *)>( // type of the function to import
-            libworhp,                                           // the library
-            "StatusMsg"                                         // name of the function to import
-        );
-        StatusMsgString = boost::dll::import_symbol<void(OptVar *, Workspace *, Params *, Control *,
-                                                         char message[])>( // type of the function to import
-            libworhp,                                                      // the library
-            "StatusMsgString"                                              // name of the function to import
-        );
-        WorhpSetBoolParam
-            = boost::dll::import_symbol<bool(Params *, const char *, bool)>( // type of the function to import
-                libworhp,                                                    // the library
-                "WorhpSetBoolParam"                                          // name of the function to import
-            );
-        WorhpSetIntParam
-            = boost::dll::import_symbol<bool(Params *, const char *, int)>( // type of the function to import
-                libworhp,                                                   // the library
-                "WorhpSetIntParam"                                          // name of the function to import
-            );
-        WorhpSetDoubleParam
-            = boost::dll::import_symbol<bool(Params *, const char *, double)>( // type of the function to import
-                libworhp,                                                      // the library
-                "WorhpSetDoubleParam"                                          // name of the function to import
-            );
-        WorhpFree = boost::dll::import_symbol<void(OptVar *, Workspace *, Params *,
-                                                   Control *)>( // type of the function to import
-            libworhp,                                           // the library
-            "WorhpFree"                                         // name of the function to import
-        );
-        WorhpFidif = boost::dll::import_symbol<void(OptVar *, Workspace *, Params *,
-                                                    Control *)>( // type of the function to import
-            libworhp,                                            // the library
-            "WorhpFidif"                                         // name of the function to import
-        );
-        WorhpVersion
-            = boost::dll::import_symbol<void(int *major, int *minor,
-                                             char patch[PATCH_STRING_LENGTH])>( // type of the function to import
-                libworhp,                                                       // the library
-                "WorhpVersion"                                                  // name of the function to import
-            );
+        WorhpPreInit = libworhp.get<void(OptVar *, Workspace *, Params *, Control *)>("WorhpPreInit");
+        WorhpInit = libworhp.get<void(OptVar *, Workspace *, Params *, Control *)>("WorhpInit");
+        WorhpDiag = libworhp.get<void(OptVar *, Workspace *, Params *, Control *)>("WorhpDiag");
+        ReadParams = libworhp.get<void(int *, const char[], Params *)>("ReadParams");
+        SetWorhpPrint = libworhp.get<void(worhp_print_t)>("SetWorhpPrint");
+        GetUserAction = libworhp.get<bool(const Control *, int)>("GetUserAction");
+        DoneUserAction = libworhp.get<void(Control *, int)>("DoneUserAction");
+        IterationOutput = libworhp.get<void(OptVar *, Workspace *, Params *, Control *)>("IterationOutput");
+        Worhp = libworhp.get<void(OptVar *, Workspace *, Params *, Control *)>("Worhp");
+        StatusMsg = libworhp.get<void(OptVar *, Workspace *, Params *, Control *)>("StatusMsg");
+        StatusMsgString
+            = libworhp.get<void(OptVar *, Workspace *, Params *, Control *, char message[])>("StatusMsgString");
+        WorhpSetBoolParam = libworhp.get<bool(Params *, const char *, bool)>("WorhpSetBoolParam");
+        WorhpSetIntParam = libworhp.get<bool(Params *, const char *, int)>("WorhpSetIntParam");
+        WorhpSetDoubleParam = libworhp.get<bool(Params *, const char *, double)>("WorhpSetDoubleParam");
+        WorhpFree = libworhp.get<void(OptVar *, Workspace *, Params *, Control *)>("WorhpFree");
+        WorhpFidif = libworhp.get<void(OptVar *, Workspace *, Params *, Control *)>("WorhpFidif");
+        WorhpVersion = libworhp.get<void(int *major, int *minor, char patch[PATCH_STRING_LENGTH])>("WorhpVersion");
     } catch (const std::exception &e) {
         std::string message(
             R"(
