@@ -31,7 +31,10 @@ CLASSIFIERS = [
     'Programming Language :: Python :: 3'
 ]
 KEYWORDS = 'science math physics optimization ai evolutionary-computing parallel-computing metaheuristics'
-INSTALL_REQUIRES = ['numpy>=1.11', 'cloudpickle', 'pygmo==2.20.*']
+# NOTE: exact pin. The wheel exchanges C++ objects with pygmo and is only compatible
+# with pygmo wheels built with the same pagmo version and pybind11 internals ABI.
+# Keep in sync with PYGMO_PYPI_VERSION_SPEC in tools/gha_manylinux.sh.
+INSTALL_REQUIRES = ['numpy>=1.11', 'cloudpickle', 'pygmo==2.20.0']
 PLATFORMS = ['Unix', 'Windows', 'OSX']
 
 

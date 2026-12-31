@@ -57,9 +57,16 @@ echo "PYTHON_DIR: ${PYTHON_DIR}"
 # The versions can be overridden from the workflow if needed.
 # NOTE: these two must refer to the same pagmo release series: the C++ library
 # we compile against and the pygmo wheel we import at run time must agree.
-# Keep them in sync with the pygmo pin in tools/wheel_setup.py.
+# Keep them in sync with the exact pygmo pin in tools/wheel_setup.py.
 PAGMO_VERSION_RELEASE="${PAGMO_VERSION_RELEASE:-2.20.0}"
 PYGMO_PYPI_VERSION_SPEC="${PYGMO_PYPI_VERSION_SPEC:-2.20.0}"
+# NOTE: pygmo_plugins_nonfree exchanges C++ objects (e.g. pagmo::population)
+# with pygmo, which only works if both extension modules were compiled with the
+# same pybind11 internals ABI. The pygmo 2.20.0 wheels on PyPI were built with
+# pybind11 3.0.x (internals v11), while the manylinux image may ship a newer
+# pybind11 (3.1.0 has internals v12), so we do not use the image's copy.
+# Update this pin together with PYGMO_PYPI_VERSION_SPEC.
+PYBIND11_VERSION_SPEC="${PYBIND11_VERSION_SPEC:-3.0.4}"
 
 # Lightweight system diagnostics to help compare amd64 vs arm runs.
 echo "System diagnostics:"
@@ -85,7 +92,9 @@ run_time() {
 
 # Install packaging/build/test runtime dependencies in the selected Python.
 "${PYBIN}/python" -m pip install --upgrade pip setuptools wheel
-"${PYBIN}/python" -m pip install cloudpickle numpy "pygmo==${PYGMO_PYPI_VERSION_SPEC}"
+"${PYBIN}/python" -m pip install cloudpickle numpy "pygmo==${PYGMO_PYPI_VERSION_SPEC}" "pybind11==${PYBIND11_VERSION_SPEC}"
+PYBIND11_CMAKE_DIR="$("${PYBIN}/python" -m pybind11 --cmakedir)"
+echo "pybind11 CMake dir: ${PYBIND11_CMAKE_DIR}"
 "${PYBIN}/python" -m pip install dill==0.3.5.1 networkx ipyparallel scipy auditwheel
 
 # Install BLAS/LAPACK dependencies needed by xtensor-blas consumers.
@@ -135,6 +144,7 @@ cmake -DBoost_NO_BOOST_CMAKE=ON \
 	-DCMAKE_BUILD_TYPE=Release \
 	-DPPNF_BUILD_CPP=no \
 	-DPPNF_BUILD_PYTHON=yes \
+	-Dpybind11_DIR="${PYBIND11_CMAKE_DIR}" \
 	-DPython3_EXECUTABLE="${PYBIN}/python" ../
 run_time cmake --build . --target install --parallel 2
 

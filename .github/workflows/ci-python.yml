@@ -55,7 +55,7 @@ jobs:
           PPNF_PYTHON_VERSION: ${{ matrix.python-version }}
 
   macos-arm64:
-    runs-on: macos-14
+    runs-on: macos-latest
     strategy:
       fail-fast: false
       matrix:
