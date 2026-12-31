@@ -26,8 +26,8 @@ jobs:
             runner: macos-latest
             conda_pkgs: c-compiler cxx-compiler cmake ninja pagmo-devel libboost-devel>=1.86 tbb tbb-devel 'eigen<5' nlopt ipopt
     steps:
-      - uses: actions/checkout@v4
-      - uses: conda-incubator/setup-miniconda@v3
+      - uses: actions/checkout@v7
+      - uses: conda-incubator/setup-miniconda@v4
         with:
           auto-update-conda: true
           channels: conda-forge
@@ -62,8 +62,8 @@ jobs:
     name: Release windows-x64
     runs-on: windows-2022
     steps:
-      - uses: actions/checkout@v4
-      - uses: conda-incubator/setup-miniconda@v3
+      - uses: actions/checkout@v7
+      - uses: conda-incubator/setup-miniconda@v4
         with:
           auto-update-conda: true
           channels: conda-forge
