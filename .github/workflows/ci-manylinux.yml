@@ -24,7 +24,7 @@ jobs:
       env:
         PPNF_BUILD_TYPE: ${{ matrix.build-type }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: bash tools/gha_manylinux.sh
 
@@ -39,6 +39,6 @@ jobs:
       env:
         PPNF_BUILD_TYPE: ${{ matrix.build-type }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - name: Build
         run: bash tools/gha_manylinux.sh
